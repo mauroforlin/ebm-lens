@@ -176,9 +176,8 @@ def select_backend(settings: Settings) -> str:
     """Which judge this instance verifies with.
 
     TypeSafe when a key is configured, otherwise the OpenRouter model the
-    pipeline already requires. Verification is therefore no longer optional:
-    before this, an instance without a TypeSafe key ran no check at all and
-    the two stages were dead code for anyone who cloned the repo. The two
+    pipeline already requires. Verification is therefore never optional: an
+    instance cloned without a TypeSafe key still checks every claim. The two
     backends are not interchangeable at equal settings, which is why the
     thresholds travel with the verdict - see _THRESHOLDS.
     """
@@ -263,41 +262,41 @@ def verify_claims(
 # contradiction demotes and flags; it never deletes.
 CONTRADICT_FLAG_PROBABILITY = 0.85
 
-# There was a third bar here - a "doubt band" demoting a claim when enough
-# mass sat on `contradicts` without clearing the flag bar, on the theory that
-# {says_nothing .47, contradicts .45} is a claim in real trouble that the
-# argmax hides. SciFact says it is not. Over 1,259 pairs the band's share of
-# genuinely contradicted claims tracks the corpus base rate almost exactly
-# (23.1% against 21.0%), and sweeping its lower bound from 0.15 to 0.70 never
-# gets the lift above 1.19x. Sub-threshold contradiction mass carries close to
-# no information about whether a claim is actually refuted, so the band only
-# cost well-supported claims their stated strength. Removed rather than
-# retuned: no bound made it work.
+# Contradiction mass below CONTRADICT_FLAG_PROBABILITY is deliberately
+# ignored, even where it is large enough that the argmax hides it, as in
+# {says_nothing .47, contradicts .45}. SciFact says such a claim is not in
+# real trouble: over 1,259 pairs, a "doubt band" demoting on that mass picks
+# out genuinely contradicted claims at almost exactly the corpus base rate
+# (23.1% against 21.0%), and no lower bound between 0.15 and 0.70 gets its
+# lift above 1.19x. Sub-threshold contradiction mass carries close to no
+# information about whether a claim is refuted, so acting on it would only
+# cost well-supported claims their stated strength, at any bound.
+# eval/typesafe_stance_eval.py keeps grading the band so this stays checked.
 
 # Mass a "supports" needs before it counts as support - before it keeps its
 # citation on the claim through the narrowing below, and before it saves the
-# claim from being clamped to "weak". Previously there was no bar here at
-# all: `relation == "supports"` was enough, so a bare plurality
-# ({supports .34, contradicts .33, says_nothing .33}) - a verdict that is
-# closer to "the model cannot tell" than to "the source backs this" - was
-# treated exactly like {supports .99}. Requiring an outright majority is the
-# weakest bar that still means the answer beat the alternatives combined.
+# claim from being clamped to "weak". Without a bar, `relation == "supports"`
+# would be enough, so a bare plurality ({supports .34, contradicts .33,
+# says_nothing .33}) - a verdict closer to "the model cannot tell" than to
+# "the source backs this" - would count exactly like {supports .99}.
+# Requiring an outright majority is the weakest bar that still means the
+# answer beat the alternatives combined.
 #
-# Honest size of the effect: against the old argmax-only rule this changes 5
-# of 526 pairs on SciFact (85.7% -> 86.0% precision). Jev's distributions are
-# concentrated enough that a bare plurality is rare. It is kept because it is
-# the correct reading and costs nothing, not because it bought much - and
-# because a backend with a flatter distribution would hit it far more often.
-# The bar is a real dial, unlike the removed band: measured precision/recall
-# runs 83.7%/91.1% at 0.34, 86.0%/88.2% here, 92.7%/75.2% at 0.90. Raising it
-# trades recall for precision by taking citations away from claims, which is
-# the direction this module has deliberately been moving away from.
+# Honest size of the effect: compared with reading the argmax alone, this
+# changes 5 of 526 pairs on SciFact (85.7% -> 86.0% precision). Jev's
+# distributions are concentrated enough that a bare plurality is rare. The
+# bar is there because it is the correct reading and costs nothing, not
+# because it buys much - and because a backend with a flatter distribution
+# would hit it far more often. It is a real dial, unlike sub-threshold
+# contradiction mass: measured precision/recall runs 83.7%/91.1% at 0.34,
+# 86.0%/88.2% here, 92.7%/75.2% at 0.90. Raising it trades recall for
+# precision by taking citations away from claims, which this module
+# deliberately avoids.
 SUPPORT_KEEP_PROBABILITY = 0.50
 
 # A narrower claim than "a source disagrees": *nothing* a claim cites
-# addresses it at all. This used to be the one rule that deleted a claim. It
-# now flags it, kept and clamped to "weak" with its citations intact, for the
-# same reason a contradiction only flags: precision at a high bar is a
+# addresses it at all. Such a claim is flagged, kept and clamped to "weak"
+# with its citations intact, for the same reason a contradiction only flags: precision at a high bar is a
 # function of the base rate, and the rate at which real pipeline claims are
 # unaddressed is far below SciFact's 38.6% NOINFO. The rag-hallu-bench
 # comparison on ~5,000 medical RAG answers showed the same thing for every
@@ -305,8 +304,8 @@ SUPPORT_KEEP_PROBABILITY = 0.50
 # "this is wrong" was right at most three times out of four, while a
 # confident "this is fine" held 98-99% of the time. A verdict is good enough
 # to let a claim through and to put a warning in front of the reader, not
-# to remove a claim the reader then never sees. Kept at 0.95 rather than
-# lowered to the contradiction bar: SciFact measured 92.6% precision at 0.85,
+# to remove a claim the reader then never sees. 0.95 rather than the
+# contradiction bar: SciFact measured 92.6% precision at 0.85,
 # and nothing measured says a lower bar would be worth the extra warnings.
 UNSUPPORTED_FLAG_PROBABILITY = 0.95
 
@@ -352,9 +351,9 @@ _TYPESAFE_THRESHOLDS = Thresholds(
 # when it does. That is the right trade for the instance that has no TypeSafe
 # key: fewer findings questioned, and the ones that are, worth reading.
 #
-# unsupported_flag stays at 0.95 here, as on TypeSafe: it was set when that
-# rule deleted claims, and its precision below 0.95 is not measured for this
-# backend. Now that it only flags, it could come down; that wants a
+# unsupported_flag is 0.95 here, as on TypeSafe, because this backend's
+# says_nothing precision below 0.95 is not measured. Since the rule only
+# flags, a lower bar could be worth the extra warnings; that wants a
 # measurement first.
 #
 # contradict_flag is 0.90, not 0.95, because at 0.95 this backend misses
@@ -455,8 +454,8 @@ def apply_verdicts(
     higher UNSUPPORTED_FLAG_PROBABILITY, with its citations left in place so
     the reader can check them. A claim citing several sources where only
     some carry real support keeps only those - the same claim, minus the
-    citation that didn't hold up. Anything left over is kept but not trusted at face
-    value: its stated strength is clamped to "weak" when nothing actually
+    citation that didn't hold up. Anything left over is kept but not
+    trusted at face value: its stated strength is clamped to "weak" when nothing actually
     supports it, the same mechanism _read_claims already applies for a claim
     resting only on non-direct sources.
 

@@ -53,9 +53,9 @@ _RERANK_INPUT_CAP = 60
 # Chars of each candidate shown to the reranker. Matches the source providers'
 # own abstract cap (``content[:4000]`` - see e.g. europe_pmc.py, pubmed.py),
 # so this is "the whole abstract" for the near-totality of records rather than
-# a further truncation - this is the signal the docstring above calls the
-# most accurate one, and it was previously seeing 200 chars against cosine's
-# 1000 and BM25's 1200.
+# a further truncation. This is the signal the docstring above calls the
+# most accurate one, so it gets at least as much text as cosine (1000 chars)
+# and BM25 (1200).
 _RERANK_TEXT_CHARS = 4000
 
 

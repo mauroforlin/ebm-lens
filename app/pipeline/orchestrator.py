@@ -476,8 +476,8 @@ def run_related_articles(
         # exists, but that the source it points to actually backs the claim.
         # Runs unconditionally - claim_verification.select_backend uses
         # TypeSafe when a key is configured and the OpenRouter model this
-        # pipeline already requires otherwise, so this is no longer a stage
-        # that silently does nothing on an instance without a second vendor.
+        # pipeline already requires otherwise, so the stage does real work
+        # on an instance without a second vendor too.
         # 8. Same idea, one level up: global_summary and key_findings are
         # sibling outputs of the same synthesise call, not parent and child,
         # so verifying key_findings says nothing about whether the prose

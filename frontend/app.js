@@ -603,10 +603,10 @@ function renderFindings(findings) {
 }
 
 /* What the claim/summary verification stages changed or could not confirm
-   (app/pipeline/claim_verification.py and summary_verification.py). Both
-   arrays are empty when TypeSafe is not configured, so this renders nothing
-   at all on an instance without a key - not an empty "all clear" box, which
-   would claim a check that never ran.
+   (app/pipeline/claim_verification.py and summary_verification.py), which
+   run on every instance, through TypeSafe or the OpenRouter model. Nothing
+   flagged renders nothing at all, not an "all clear" box: a check that
+   found nothing has not proved the overview correct.
 
    Claim flags come first: those name a statement the reader can see right
    above, in the findings list. Summary flags point back into the prose. */

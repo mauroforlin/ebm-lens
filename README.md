@@ -168,8 +168,8 @@ one none of whose citations address it, is kept with its citations, clamped
 to weak, and flagged for the reader. A confident "this is wrong" is right
 far less often than a confident "this is fine" once real error rates are
 low, so a verdict lets claims through and puts a warning in front of the
-reader, but does not remove what the reader would never see. The judgment runs through [TypeSafe](https://typesafe.ai)'s Jev
-models when `TYPESAFE_KEY` is set, a typed Choice question answered from
+reader, but does not remove what the reader would never see. The judgment
+runs through [TypeSafe](https://typesafe.ai)'s Jev models when `TYPESAFE_KEY` is set, a typed Choice question answered from
 the model's own probability distribution, or through the OpenRouter model
 the pipeline already requires otherwise. It always runs, and each backend
 carries its own thresholds, measured against SciFact.

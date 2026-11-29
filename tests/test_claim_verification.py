@@ -45,10 +45,9 @@ def _article(findings: list[Finding] | None = None, full_summary: str = "") -> A
 class _Settings:
     """Just enough Settings for select_backend to pick a judge.
 
-    verify_claims used to never touch `settings` when the judge was
-    monkeypatched, so these tests passed None. It reads it now, to choose
-    between the TypeSafe and LLM backends - so which backend a test runs
-    under has to be stated rather than left to chance.
+    verify_claims reads `settings` even when the judge is monkeypatched, to
+    choose between the TypeSafe and LLM backends - so which backend a test
+    runs under has to be stated rather than left to chance.
     """
 
     def __init__(self, typesafe_key: str | None = "test-key"):
@@ -372,7 +371,8 @@ def test_majority_support_still_counts_as_support():
 
 def test_split_direction_demotes_even_though_argmax_is_supports():
     # The model cannot tell whether the source backs or refutes the claim.
-    # Under the old rule this was "supports" and sailed through untouched.
+    # The argmax says "supports", but no majority backs it, so it is not
+    # treated as support.
     claim = Claim(text="x", source_indices=[0], strength="strong")
     verdicts = [_dist(0, 0, supports=0.46, contradicts=0.45, says_nothing=0.09)]
     out, flags = apply_verdicts([claim], verdicts)
@@ -381,10 +381,10 @@ def test_split_direction_demotes_even_though_argmax_is_supports():
 
 
 def test_unremarkable_argmax_with_hidden_contradiction_mass_is_left_alone():
-    # {says_nothing .47, contradicts .45} used to be demoted by a "doubt
-    # band". SciFact says that band's hit rate sits on the corpus base rate
-    # at every bound tried, so it was removed: sub-threshold contradiction
-    # mass is not evidence. The claim keeps its strength.
+    # {says_nothing .47, contradicts .45}: sub-threshold contradiction mass
+    # is not evidence (SciFact puts its hit rate on the corpus base rate at
+    # every bound tried - see claim_verification.py), so the claim keeps its
+    # strength.
     claim = Claim(text="x", source_indices=[0, 1], strength="moderate")
     verdicts = [
         _dist(0, 0, supports=0.08, contradicts=0.45, says_nothing=0.47),
@@ -477,8 +477,8 @@ def test_select_backend_prefers_typesafe_when_a_key_is_set():
 
 
 def test_select_backend_falls_back_to_the_llm_without_a_key():
-    # The point of the fallback: verification is no longer a stage that does
-    # nothing on an instance that never bought a second vendor.
+    # The point of the fallback: verification does real work on an instance
+    # that never bought a second vendor.
     assert claim_verification.select_backend(_LLM_ONLY) == "llm"
 
 
