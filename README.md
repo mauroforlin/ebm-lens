@@ -83,7 +83,8 @@ default, see `.env.example`. Worth knowing about:
 | `CONTACT_EMAIL` | Goes in the `User-Agent`. NCBI, Crossref and OpenAlex give identified clients a more generous rate limit. |
 | `NCBI_API_KEY` | Free, raises PubMed from 3 to 10 req/s. |
 | `OPENFDA_API_KEY` | Free, raises openFDA from 1,000 to 120,000 requests/day. |
-| `TYPESAFE_KEY` | Claim verification (below) always runs; this only picks the judge: [TypeSafe](https://typesafe.ai)'s Jev when set, otherwise the OpenRouter model above. |
+| `VERIFICATION_JUDGE` | Claim verification (below) always runs, through [TypeSafe](https://typesafe.ai)'s Jev on OpenRouter by default. Set `llm` to judge with the prompted OpenRouter model instead: quieter, fewer flags at higher precision. |
+| `TYPESAFE_KEY` | Calls Jev on TypeSafe's own API instead of through OpenRouter. Same pinned model, same thresholds. |
 | `API_KEY` | If set, clients must send a matching `X-API-Key`. Set it before exposing the service beyond localhost. |
 | `CORS_ALLOW_ORIGINS` | Only needed for a frontend on another origin. The bundled UI is same-origin. |
 
@@ -168,10 +169,15 @@ one none of whose citations address it, is kept with its citations, clamped
 to weak, and flagged for the reader. A confident "this is wrong" is right
 far less often than a confident "this is fine" once real error rates are
 low, so a verdict lets claims through and puts a warning in front of the
-reader, but does not remove what the reader would never see. The judgment
-runs through [TypeSafe](https://typesafe.ai)'s Jev models when `TYPESAFE_KEY` is set, a typed Choice question answered from
-the model's own probability distribution, or through the OpenRouter model
-the pipeline already requires otherwise. It always runs, and each backend
+reader, but does not remove what the reader would never see.
+
+The judgment is a typed Choice question to [TypeSafe](https://typesafe.ai)'s
+Jev, answered from the model's own probability distribution rather than a
+confidence the model writes about itself. Jev is served through OpenRouter,
+so it runs on the same key as everything else, pinned to one release; on
+171 SciFact pairs sent both ways, OpenRouter and TypeSafe's own API agree
+as closely as TypeSafe's API agrees with itself on a second run.
+`VERIFICATION_JUDGE=llm` swaps in a prompted OpenRouter model. Each judge
 carries its own thresholds, measured against SciFact.
 
 ### Progress and cost

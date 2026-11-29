@@ -7,18 +7,24 @@ typed answers directly - no prose to generate, no JSON to parse or repair.
 A Choice answer's `confidence` is computed by TypeSafe from the model's own
 probability distribution over the given criteria, not self-reported by the
 model in the same completion the way `judge_directions`' `_STANCE_SYSTEM`
-prompt currently asks for a "reasoning" field - see docs.typesafe.ai/confidence.
+prompt asks for a "reasoning" field - see docs.typesafe.ai/confidence.
 
-app/pipeline/claim_verification.py is the one caller, itself called from
-app/pipeline/orchestrator.py's stage 7 only when `settings.typesafe_key` is
-set - `typesafe_key` is optional in Settings for exactly that reason: nothing
-here is required to run the tool (see app/config.py).
+Jev is reachable two ways, through the same SDK and the same System One
+protocol: TypeSafe's own API when `TYPESAFE_KEY` is set, otherwise OpenRouter,
+with the `OPENROUTER_API_KEY` the pipeline already requires. So Jev needs no
+second account. The two routes serve the same model: on 171 SciFact pairs
+sent to both, the argmax agreed on 169 and no probability moved by more than
+0.07, inside the run-to-run spread of the native API against itself (169/171,
+up to 0.30) - claim_verification.py's thresholds hold on either route.
+
+app/pipeline/claim_verification.py is the one pipeline caller; the
+eval/typesafe_stance_eval*.py scripts grade the same calls.
 
 No rate limiter, unlike llm_client.py's OpenRouter calls (see reserve_tokens
 in ratelimiter.py) - TypeSafe's own published limits aren't known. The
-pipeline caller now runs unattended, bounded only by claim_verification.py's
-own `_VERIFY_MAX_WORKERS`; add a real limiter here, sized to TypeSafe's
-actual limits, if that concurrency ever needs to grow.
+pipeline caller runs unattended, bounded only by claim_verification.py's
+own `_VERIFY_MAX_WORKERS`; add a real limiter here, sized to the actual
+limits, if that concurrency ever needs to grow.
 """
 from __future__ import annotations
 
@@ -32,9 +38,9 @@ from app.config import Settings
 if TYPE_CHECKING:
     from app.core.job_stats import JobStats
 
-# Pinned, not jev-latest. eval/typesafe_stance_eval.py grades this exact
-# call and claim_verification.py's thresholds are argued from those numbers,
-# so a TypeSafe-side model upgrade under `jev-latest` would silently
+# Pinned, not jev-latest, on both routes. eval/typesafe_stance_eval.py grades
+# this exact call and claim_verification.py's thresholds are argued from
+# those numbers, so a model upgrade under `jev-latest` would silently
 # invalidate the evidence for every threshold in that module while the code
 # kept reporting the old figures. TypeSafe's own citation_check cookbook
 # pins for the same reason. The failure mode of a pin - the version is
@@ -42,27 +48,73 @@ if TYPE_CHECKING:
 # verify_claims turns an exception into an "error" verdict, which
 # apply_verdicts treats as neither support nor rejection, so verification
 # degrades to a no-op instead of degrading quietly into different answers.
-# Re-run the eval before moving this.
-DEFAULT_MODEL = "jev-1.13.0"
+# Re-run the eval before moving either.
+#
+# OpenRouter names the same release by its dated snapshot; its bare
+# `jev-1.13` alias resolves to this one today but would follow a re-snapshot.
+NATIVE_MODEL = "jev-1.13.0"
+OPENROUTER_MODEL = "typesafe/jev-1.13-20260917"
+
+# The SDK appends /v1/systemone itself.
+_OPENROUTER_BASE_URL = "https://openrouter.ai/api"
 
 _client = None
 _client_lock = threading.Lock()
 
 
-def get_typesafe_client(settings: Settings):
-    """Lazy singleton - one TypeSafeClient for the process.
+def uses_openrouter(settings: Settings) -> bool:
+    """True when Jev is reached through OpenRouter rather than TypeSafe's API."""
+    return not settings.typesafe_key
 
-    Raises TypeSafeError (from the SDK) if *settings.typesafe_key* is unset -
-    callers that want a softer failure should check it first, the way
-    claim_verification.py does before running any batch.
+
+def model_for(settings: Settings) -> str:
+    """The pinned Jev release, named the way the active route names it."""
+    return OPENROUTER_MODEL if uses_openrouter(settings) else NATIVE_MODEL
+
+
+def get_typesafe_client(settings: Settings):
+    """Lazy singleton - one TypeSafeClient for the process, on whichever
+    route *settings* selects (see uses_openrouter).
     """
     global _client
     if _client is None:
         with _client_lock:
             if _client is None:
                 from typesafe_sdk import TypeSafeClient
-                _client = TypeSafeClient(api_key=settings.typesafe_key)
+                if uses_openrouter(settings):
+                    _client = TypeSafeClient(
+                        api_key=settings.openrouter_api_key,
+                        base_url=_OPENROUTER_BASE_URL,
+                    )
+                else:
+                    _client = TypeSafeClient(api_key=settings.typesafe_key)
     return _client
+
+
+def _ask(settings: Settings, state: Any, question: Any, model: str | None,
+         purpose: str, job_stats: JobStats | None):
+    """Send one question and record the call; returns the SDK's answer."""
+    model = model or model_for(settings)
+    client = get_typesafe_client(settings)
+    t0 = time.monotonic()
+    response = client.system_one(state=state, questions={"answer": question}, model=model)
+    if job_stats:
+        usage = getattr(response, "usage", None)
+        job_stats.record_llm_call(
+            purpose,
+            input_tokens=getattr(usage, "input_tokens", 0) or 0,
+            output_tokens=getattr(usage, "output_tokens", 0) or 0,
+            model=model if model.startswith("typesafe/") else f"typesafe/{model}",
+            # The SDK's Usage carries token counts only - OpenRouter does
+            # return a cost on this route, but the SDK drops it while
+            # decoding. job_stats' total_cost_usd is therefore a floor, not
+            # the real total, while any TypeSafe purpose has calls in
+            # by_purpose. At Jev's price (input only, a few cents per
+            # million tokens) the gap is small.
+            cost_usd=0.0,
+            latency_ms=(time.monotonic() - t0) * 1000,
+        )
+    return response.answers["answer"]
 
 
 @dataclass
@@ -87,7 +139,7 @@ def ask_choice(
     criteria: dict[str, str | None],
     purpose: str = "",
     job_stats: JobStats | None = None,
-    model: str = DEFAULT_MODEL,
+    model: str | None = None,
 ) -> ChoiceAnswer:
     """Ask one Choice question against *state* and return its answer.
 
@@ -100,29 +152,10 @@ def ask_choice(
     """
     from typesafe_sdk import Choice
 
-    client = get_typesafe_client(settings)
-    t0 = time.monotonic()
-    response = client.system_one(
-        state=state,
-        questions={"answer": Choice(instructions=instructions, criteria=criteria)},
-        model=model,
+    answer = _ask(
+        settings, state, Choice(instructions=instructions, criteria=criteria), model,
+        purpose or "typesafe_choice", job_stats,
     )
-    if job_stats:
-        usage = getattr(response, "usage", None)
-        job_stats.record_llm_call(
-            purpose or "typesafe_choice",
-            input_tokens=getattr(usage, "input_tokens", 0) or 0,
-            output_tokens=getattr(usage, "output_tokens", 0) or 0,
-            model=f"typesafe/{model}",
-            # TypeSafe's usage doesn't carry a cost figure the way
-            # OpenRouter's does (see llm_client.py's extract_cost) - job_stats'
-            # total_cost_usd is therefore a floor, not the real total, while
-            # any TypeSafe purpose has calls in by_purpose.
-            cost_usd=0.0,
-            latency_ms=(time.monotonic() - t0) * 1000,
-        )
-
-    answer = response.answers["answer"]
     return ChoiceAnswer(
         choice=answer.choice,
         confidence=answer.confidence,
@@ -154,32 +187,17 @@ def ask_score(
     criteria: list[str],
     purpose: str = "",
     job_stats: JobStats | None = None,
-    model: str = DEFAULT_MODEL,
+    model: str | None = None,
 ) -> ScoreAnswer:
     """Ask one Score question against *state* - an ordinal judgment (*criteria*
     given low-to-high) rather than Choice's unordered categories.
     """
     from typesafe_sdk import Score
 
-    client = get_typesafe_client(settings)
-    t0 = time.monotonic()
-    response = client.system_one(
-        state=state,
-        questions={"answer": Score(instructions=instructions, criteria=criteria)},
-        model=model,
+    answer = _ask(
+        settings, state, Score(instructions=instructions, criteria=criteria), model,
+        purpose or "typesafe_score", job_stats,
     )
-    if job_stats:
-        usage = getattr(response, "usage", None)
-        job_stats.record_llm_call(
-            purpose or "typesafe_score",
-            input_tokens=getattr(usage, "input_tokens", 0) or 0,
-            output_tokens=getattr(usage, "output_tokens", 0) or 0,
-            model=f"typesafe/{model}",
-            cost_usd=0.0,
-            latency_ms=(time.monotonic() - t0) * 1000,
-        )
-
-    answer = response.answers["answer"]
     return ScoreAnswer(
         score=answer.score,
         legend=dict(answer.legend),
@@ -209,7 +227,7 @@ def ask_noul(
     criteria: dict[str, str | None] | None = None,
     purpose: str = "",
     job_stats: JobStats | None = None,
-    model: str = DEFAULT_MODEL,
+    model: str | None = None,
 ) -> NoulAnswer:
     """Ask one Noul question against *state* - a single yes/no proposition,
     answered as a truth value rather than picked from criteria. *criteria*
@@ -218,23 +236,8 @@ def ask_noul(
     """
     from typesafe_sdk import Noul
 
-    client = get_typesafe_client(settings)
-    t0 = time.monotonic()
-    response = client.system_one(
-        state=state,
-        questions={"answer": Noul(instructions=instructions, criteria=criteria)},
-        model=model,
+    answer = _ask(
+        settings, state, Noul(instructions=instructions, criteria=criteria), model,
+        purpose or "typesafe_noul", job_stats,
     )
-    if job_stats:
-        usage = getattr(response, "usage", None)
-        job_stats.record_llm_call(
-            purpose or "typesafe_noul",
-            input_tokens=getattr(usage, "input_tokens", 0) or 0,
-            output_tokens=getattr(usage, "output_tokens", 0) or 0,
-            model=f"typesafe/{model}",
-            cost_usd=0.0,
-            latency_ms=(time.monotonic() - t0) * 1000,
-        )
-
-    answer = response.answers["answer"]
     return NoulAnswer(noul=answer.noul)

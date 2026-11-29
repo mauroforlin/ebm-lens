@@ -474,10 +474,10 @@ def run_related_articles(
         # 7. Verify each claim against its own cited sources. Checks what
         # _valid_indices (synthesis.py) does not: not just that a cited index
         # exists, but that the source it points to actually backs the claim.
-        # Runs unconditionally - claim_verification.select_backend uses
-        # TypeSafe when a key is configured and the OpenRouter model this
-        # pipeline already requires otherwise, so the stage does real work
-        # on an instance without a second vendor too.
+        # Runs unconditionally - the judge (Jev, or the prompted model
+        # under VERIFICATION_JUDGE=llm) runs on the OpenRouter key this
+        # pipeline already requires, so there is no instance on which this
+        # stage does nothing.
         # 8. Same idea, one level up: global_summary and key_findings are
         # sibling outputs of the same synthesise call, not parent and child,
         # so verifying key_findings says nothing about whether the prose

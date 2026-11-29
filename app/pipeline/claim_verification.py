@@ -2,18 +2,12 @@
 
 `synthesise`'s citation check (`app/pipeline/synthesis.py::_valid_indices`)
 only checks that a claim's cited index exists among the articles being
-returned - not that the article actually backs the claim citing it, a gap
-that function's own TODO names directly: "Verifying that would need a
-separate entailment check between claim text and source content".
-`eval/stance_eval.py`'s docstring explains why that check was never built as
-a distractor-based eval against `synthesise` (synthesise writes its own
-claims, so there is no gold label for "should claim k cite source j" -
-answering it needs exactly the entailment machinery whose absence made the
-eval unsound). This module is that machinery, built directly rather than
-through an eval, one (claim, cited source) pair at a time. No pipeline stage
-calls it - it is a standalone building block a caller runs directly against
-`synthesise`'s output (see Usage below), not a step any request triggers on
-its own.
+returned - not that the article actually backs the claim citing it. That is
+an entailment question between claim text and source content, and
+`eval/stance_eval.py`'s docstring explains why it cannot be graded as a
+distractor-based eval against `synthesise` (synthesise writes its own
+claims, so there is no gold label for "should claim k cite source j").
+This module answers it directly, one (claim, cited source) pair at a time.
 
 For a pair, the "source" side is the same evidence `_source_lines` already
 showed the synthesiser for that article - each `Finding`'s text and verbatim
@@ -33,10 +27,13 @@ verdict for the claim as a whole: a claim can rest on one source that
 supports it and another that says nothing, and collapsing that before it is
 even inspected would hide exactly the case this module exists to catch.
 
-`app/pipeline/orchestrator.py` runs `verify_claims` right after `synthesise`
-returns, then folds the verdicts back into `key_findings` with
-`apply_verdicts` before the response is built - gated on `settings.
-typesafe_key` being set, since this stays optional (see typesafe_client.py).
+`app/pipeline/orchestrator.py` runs `verify_claims` on every request, right
+after `synthesise` returns, then folds the verdicts back into `key_findings`
+with `apply_verdicts` before the response is built. Jev needs no account of
+its own: it runs through OpenRouter on the pipeline's existing key, or
+TypeSafe's API when `TYPESAFE_KEY` is set (see typesafe_client.py).
+`VERIFICATION_JUDGE=llm` swaps in a prompted OpenRouter model instead - see
+select_backend.
 
 Usage (run directly, e.g. against synthesise's own output):
 
@@ -175,13 +172,14 @@ def _judge_llm(
 def select_backend(settings: Settings) -> str:
     """Which judge this instance verifies with.
 
-    TypeSafe when a key is configured, otherwise the OpenRouter model the
-    pipeline already requires. Verification is therefore never optional: an
-    instance cloned without a TypeSafe key still checks every claim. The two
-    backends are not interchangeable at equal settings, which is why the
-    thresholds travel with the verdict - see _THRESHOLDS.
+    Jev by default, the prompted OpenRouter model when
+    `VERIFICATION_JUDGE=llm`. Both run on the OpenRouter key the pipeline
+    already requires, so verification is never optional: a fresh clone with
+    one key checks every claim. The two backends are not interchangeable at
+    equal settings, which is why the thresholds travel with the verdict -
+    see _THRESHOLDS.
     """
-    return TYPESAFE_BACKEND if settings.typesafe_key else LLM_BACKEND
+    return LLM_BACKEND if settings.verification_judge == "llm" else TYPESAFE_BACKEND
 
 
 _JUDGES = {TYPESAFE_BACKEND: _judge_typesafe, LLM_BACKEND: _judge_llm}
@@ -348,8 +346,8 @@ _TYPESAFE_THRESHOLDS = Thresholds(
 #
 # So this backend is not a degraded fallback on precision; it is a quieter
 # one. It catches roughly a third as many contradictions, and cries wolf less
-# when it does. That is the right trade for the instance that has no TypeSafe
-# key: fewer findings questioned, and the ones that are, worth reading.
+# when it does. That is the right trade for an instance that would rather
+# see fewer findings questioned, and every one that is worth reading.
 #
 # unsupported_flag is 0.95 here, as on TypeSafe, because this backend's
 # says_nothing precision below 0.95 is not measured. Since the rule only

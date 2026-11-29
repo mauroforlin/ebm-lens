@@ -7,6 +7,7 @@ meant to be cloned and run with one key and no infrastructure.
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings
@@ -64,15 +65,19 @@ class Settings(BaseSettings):
     # IP; with a free key (https://open.fda.gov/apis/authentication/) it's 120,000/day.
     openfda_api_key: str | None = Field(None, alias="OPENFDA_API_KEY")
 
-    # ── TypeSafe ──
-    # Optional, and not required to run the tool - claim verification
-    # (app/pipeline/claim_verification.py) runs either way, and this only
-    # selects which judge answers it (see select_backend there). Set: the
-    # Choice primitive in app/core/typesafe_client.py, a typed judgment
-    # rather than another text-generation call, which is why it is a separate
-    # vendor from openrouter_api_key above rather than another OPENROUTER_*
-    # model. Unset: the same question through that OpenRouter model, on its
-    # own thresholds. Get a key at https://console.typesafe.ai/.
+    # ── Claim verification ──
+    # Which judge checks each claim against its cited sources
+    # (app/pipeline/claim_verification.py, see select_backend there). "jev":
+    # TypeSafe's Jev, a typed Choice judgment answered from the model's own
+    # probability distribution. "llm": the same question as a prompt to the
+    # OpenRouter model, on its own thresholds - quieter, flagging roughly a
+    # third as many contradictions at higher precision.
+    verification_judge: Literal["jev", "llm"] = Field("jev", alias="VERIFICATION_JUDGE")
+
+    # Optional. Jev runs through OpenRouter on openrouter_api_key above by
+    # default; set this to call TypeSafe's own API instead. Same pinned model
+    # either way (see app/core/typesafe_client.py). Get a key at
+    # https://console.typesafe.ai/.
     typesafe_key: str | None = Field(None, alias="TYPESAFE_KEY")
 
     # ── Search engine tunables ──

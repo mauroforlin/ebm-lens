@@ -20,9 +20,10 @@ article has no findings.
 
 This is also why the eval can run on SciFact's full train+dev split (1,109
 claims, not the 90 curated into `fixtures/scifact_stance.jsonl` for
-`stance_eval.py`) at negligible cost: no OpenRouter call happens anywhere in
-this script, only the TypeSafe calls `verify_claims` itself makes - one per
-cited document, same as production. Raw SciFact data is expected, gitignored,
+`stance_eval.py`) at negligible cost: no text-generation call happens
+anywhere in this script, only the Jev calls `verify_claims` itself makes -
+one per cited document, same as production, on whichever route production
+uses (OpenRouter, or TypeSafe's API with TYPESAFE_KEY set). Raw SciFact data is expected, gitignored,
 at eval/data/scifact/data/ (see eval/scripts/curate_scifact.py's docstring
 for the download command); nothing here writes a fixture back to
 eval/fixtures/, since redistributing the full set - unlike the small curated

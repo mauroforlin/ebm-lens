@@ -46,16 +46,16 @@ class _Settings:
     """Just enough Settings for select_backend to pick a judge.
 
     verify_claims reads `settings` even when the judge is monkeypatched, to
-    choose between the TypeSafe and LLM backends - so which backend a test
-    runs under has to be stated rather than left to chance.
+    choose between the Jev and LLM backends - so which backend a test runs
+    under has to be stated rather than left to chance.
     """
 
-    def __init__(self, typesafe_key: str | None = "test-key"):
-        self.typesafe_key = typesafe_key
+    def __init__(self, verification_judge: str = "jev"):
+        self.verification_judge = verification_judge
 
 
 _TYPESAFE = _Settings()
-_LLM_ONLY = _Settings(typesafe_key=None)
+_LLM = _Settings(verification_judge="llm")
 
 
 # ── _evidence_block ─────────────────────────────────────────────
@@ -472,14 +472,20 @@ def test_an_errored_source_never_contributes_mass_to_any_rule():
 # ── backend selection and per-backend thresholds ────────────────
 
 
-def test_select_backend_prefers_typesafe_when_a_key_is_set():
+def test_select_backend_defaults_to_jev():
     assert claim_verification.select_backend(_TYPESAFE) == "typesafe"
 
 
-def test_select_backend_falls_back_to_the_llm_without_a_key():
-    # The point of the fallback: verification does real work on an instance
-    # that never bought a second vendor.
-    assert claim_verification.select_backend(_LLM_ONLY) == "llm"
+def test_select_backend_uses_the_llm_when_asked():
+    assert claim_verification.select_backend(_LLM) == "llm"
+
+
+def test_select_backend_ignores_whether_a_typesafe_key_is_set():
+    # The key picks the route Jev is reached by, not the judge: an instance
+    # with only an OpenRouter key still verifies with Jev.
+    settings = _Settings()
+    settings.typesafe_key = None
+    assert claim_verification.select_backend(settings) == "typesafe"
 
 
 def test_verdicts_carry_the_backend_that_produced_them(monkeypatch):
@@ -489,7 +495,7 @@ def test_verdicts_carry_the_backend_that_produced_them(monkeypatch):
     )
     claims = [Claim(text="x", source_indices=[0])]
     articles = [_article(findings=[Finding(text="x", evidence_quote="q")])]
-    out = verify_claims(claims, articles, settings=_LLM_ONLY)
+    out = verify_claims(claims, articles, settings=_LLM)
     assert [v.backend for v in out] == ["llm"]
     assert out[0].relation == "supports"
 
@@ -504,7 +510,7 @@ def test_llm_backend_rejects_a_relation_outside_the_criteria(monkeypatch):
     )
     claims = [Claim(text="x", source_indices=[0])]
     articles = [_article(findings=[Finding(text="x", evidence_quote="q")])]
-    out = verify_claims(claims, articles, settings=_LLM_ONLY)
+    out = verify_claims(claims, articles, settings=_LLM)
     assert out[0].relation == "error"
 
 

@@ -86,8 +86,9 @@ python eval/pico_eval.py [--limit N]
 python eval/stance_eval.py [--limit N]
 
 # claim verification, against the raw SciFact release (no fixture, no curate step).
-# the three TypeSafe ones need TYPESAFE_KEY; the OpenRouter control is the
-# only one here with a real per-call cost.
+# the three TypeSafe ones reach Jev through OpenRouter, or TypeSafe's API when
+# TYPESAFE_KEY is set; Jev bills input tokens only, so the prompted-LLM control
+# is the one with a real per-call cost.
 python eval/typesafe_stance_eval.py [--limit N] [--fresh]
 python eval/typesafe_stance_eval_score.py [--limit N] [--fresh]
 python eval/typesafe_stance_eval_noul.py [--limit N] [--fresh]

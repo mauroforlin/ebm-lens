@@ -7,8 +7,8 @@ Sibling of `typesafe_stance_eval.py` (which grades the Choice primitive that
 (`eval/_scifact_rows.py`), same evidence substrate, same gold labels, but a
 Score question instead of a Choice question - `criteria` given low-to-high as
 an ordered five-point legend rather than three unordered categories. No
-pipeline stage uses Score today; this eval exists to answer, cheaply (no
-OpenRouter calls, same as the Choice eval), whether it should.
+pipeline stage uses Score today; this eval exists to answer, cheaply (Jev
+calls only, no text generation, same as the Choice eval), whether it should.
 
 Score's `score` field is not a bucketed integer - it is the probability-
 weighted mean over the legend's indices (0-based), so a call answered mostly
